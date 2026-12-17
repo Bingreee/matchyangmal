@@ -1,4 +1,5 @@
 import { Container, FillGradient, Graphics, type Renderer, type Texture } from 'pixi.js';
+import { img } from './images';
 import { ITEMS } from '../core/pieces';
 import { C, CELL } from './theme';
 
@@ -15,33 +16,28 @@ export function mix(a: number, b: number, t: number): number {
 }
 
 /**
- * 물건 블록 한 칸: 말랑한 젤리 같은 입체 타일.
- * 아래쪽 두께, 위에서 내려오는 빛, 왼쪽 위 반사광만으로 깔끔하게 표현합니다.
+ * 물건 한 칸: 연한 완충 받침 위에 놓인 3D 물건.
+ * 받침은 물건 색을 아주 옅게 깔아 같은 조각끼리 묶여 보이게만 하고, 주인공은 물건 그림입니다.
  */
 function drawTile(color: number): Graphics {
   const s = CELL - 6;
   const h = s / 2;
-  const r = 15;
+  const r = 14;
   const g = new Graphics();
-  // 그림자
-  g.roundRect(-h + 2, -h + 7, s - 4, s, r).fill({ color: 0x3a2410, alpha: 0.18 });
-  // 두께 (아래 테두리)
-  g.roundRect(-h, -h + 5, s, s - 5, r).fill(shade(color, 0.74));
-  // 윗면: 위가 밝고 아래가 살짝 진한 그라데이션
+  g.roundRect(-h + 1, -h + 5, s - 2, s, r).fill({ color: 0x3a2410, alpha: 0.16 });
+  g.roundRect(-h, -h + 4, s, s - 4, r).fill(mix(color, 0x6b4a2a, 0.35));
   const grad = new FillGradient({
     type: 'linear',
     start: { x: 0, y: 0 },
     end: { x: 0, y: 1 },
     colorStops: [
-      { offset: 0, color: mix(color, 0xffffff, 0.22) },
-      { offset: 1, color },
+      { offset: 0, color: mix(color, 0xffffff, 0.78) },
+      { offset: 1, color: mix(color, 0xffffff, 0.55) },
     ],
     textureSpace: 'local',
   });
-  g.roundRect(-h, -h, s, s - 7, r).fill(grad);
-  // 반사광
-  g.roundRect(-h + 9, -h + 7, s * 0.42, 7, 3.5).fill({ color: 0xffffff, alpha: 0.55 });
-  g.circle(-h + 9 + s * 0.42 + 8, -h + 10.5, 3.5).fill({ color: 0xffffff, alpha: 0.45 });
+  g.roundRect(-h, -h, s, s - 5, r).fill(grad);
+  g.roundRect(-h + 1.5, -h + 1.5, s - 3, s - 8, r - 1).stroke({ width: 2, color: 0xffffff, alpha: 0.6 });
   return g;
 }
 
@@ -49,6 +45,10 @@ export function makeItemTextures(renderer: Renderer): Texture[] {
   return ITEMS.map((it) => {
     const c = new Container();
     c.addChild(drawTile(it.color));
+    const shadow = new Graphics().ellipse(0, CELL * 0.27, CELL * 0.3, CELL * 0.07).fill({ color: 0x3a2410, alpha: 0.18 });
+    const pic = img(it.img, CELL * 0.8);
+    pic.y = -3;
+    c.addChild(shadow, pic);
     return renderer.generateTexture({ target: c, resolution: 2, antialias: true });
   });
 }

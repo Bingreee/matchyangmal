@@ -98,3 +98,33 @@ describe('게임 진행', () => {
     expect(g.hand.filter(Boolean).length).toBe(3);
   });
 });
+
+describe('하루 마감', () => {
+  it('남은 수를 다 쓰고 상자 8개를 못 보내면 마감 실패로 끝난다', () => {
+    const g = new Game({ seed: 9 });
+    g.movesLeft = 1;
+    const h = g.hand.findIndex((p) => p && g.fitsAnywhere(p));
+    const p = g.hand[h]!;
+    let res = null;
+    for (let r = 0; r < SIZE && !res; r++) for (let c = 0; c < SIZE && !res; c++) if (g.canPlace(p, r, c)) res = g.place(h, r, c);
+    expect(res!.gameOver).toBe(true);
+    expect(res!.overReason).toBe('deadline');
+  });
+
+  it('하루를 끝내면 남은 수 보너스를 받고 다음 날 규칙(반품)이 적용된다', () => {
+    const g = new Game({ seed: 1, layoutIndex: 0 });
+    g.shippedToday = 7;
+    g.movesLeft = 10;
+    const cells = g.layout.boxes[g.layout.boxOf[0]];
+    for (const i of cells.slice(1)) g.board[i] = 0;
+    g.hand[0] = PIECES.find((p) => p.piece.key === 'dot')!.piece;
+    const res = g.place(0, 0, 0)!;
+    expect(res.newDay).toBe(true);
+    expect(g.day).toBe(2);
+    expect(res.movesBonus).toBe(9 * 15);
+    expect(g.movesLeft).toBe(g.rule.moves);
+    expect(res.junk.length).toBe(g.rule.junkAtStart);
+    // 반품이 상자를 저절로 채우지는 않는다
+    for (const b of g.layout.boxes) expect(b.every((i) => g.board[i] !== -1)).toBe(false);
+  });
+});

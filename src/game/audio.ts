@@ -31,6 +31,27 @@ const URLS = {
 };
 type Name = keyof typeof URLS;
 
+/**
+ * 한 파일로 묶은 빌드에서는 소리가 data: 주소로 들어 있습니다.
+ * 미리보기 화면은 보안 설정상 fetch(data:)를 막으므로 직접 풀어 씁니다.
+ */
+async function loadBytes(url: string): Promise<ArrayBuffer> {
+  if (url.startsWith('data:')) {
+    const b64 = url.slice(url.indexOf(',') + 1);
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out.buffer;
+  }
+  const r = await fetch(url);
+  return r.arrayBuffer();
+}
+
+/** 자동 테스트용: 불러온 소리 개수 */
+export function loadedSoundCount(): number {
+  return buffers.size;
+}
+
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 const buffers = new Map<Name, AudioBuffer>();
@@ -57,8 +78,7 @@ function ac(): AudioContext | null {
     loading = true;
     const c = ctx;
     for (const [name, url] of Object.entries(URLS) as [Name, string][]) {
-      fetch(url)
-        .then((r) => r.arrayBuffer())
+      loadBytes(url)
         .then((b) => c.decodeAudioData(b))
         .then((buf) => buffers.set(name, buf))
         .catch(() => {});

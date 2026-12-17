@@ -6,7 +6,7 @@
 import { Game } from '../src/core/game';
 import { CELLS, SIZE } from '../src/core/layouts';
 
-const ASSIST = Number(process.argv[3] ?? 1);
+const ASSIST = Number(process.argv[3] ?? 0.35);
 
 type Bot = (g: Game) => [number, number, number] | null;
 
@@ -78,15 +78,18 @@ function run(bot: Bot, seed: number, cap = 1500, assist = ASSIST) {
     if (!m) break;
     g.place(m[0], m[1], m[2]);
   }
-  return { moves: g.moves, score: g.score, ships: g.shippedCount, days: g.day, capped: g.moves >= cap };
+  return { moves: g.moves, score: g.score, ships: g.shippedCount, days: g.day, capped: g.moves >= cap, reason: g.overReason };
 }
 
 function stats(name: string, rs: ReturnType<typeof run>[]) {
-  const med = (k: 'moves' | 'score' | 'ships') => {
+  const med = (k: 'moves' | 'score' | 'ships' | 'days') => {
     const a = rs.map((r) => r[k]).sort((x, y) => x - y);
     return `${k} p10=${a[Math.floor(a.length * 0.1)]} med=${a[Math.floor(a.length / 2)]} p90=${a[Math.floor(a.length * 0.9)]}`;
   };
-  console.log(`${name.padEnd(7)} ${med('moves')} | ${med('ships')} | ${med('score')} | capped=${rs.filter((r) => r.capped).length}/${rs.length}`);
+  const dl = rs.filter((r) => r.reason === 'deadline').length;
+  const hist: Record<number, number> = {};
+  for (const r of rs) hist[r.days] = (hist[r.days] ?? 0) + 1;
+  console.log(`${name.padEnd(7)} ${med('days')} | ${med('moves')} | 마감실패 ${dl}/${rs.length} | 도달일 ${JSON.stringify(hist)}`);
 }
 
 const N = Number(process.argv[2] ?? 60);

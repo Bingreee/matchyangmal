@@ -1,5 +1,6 @@
 import { CELLS, SIZE, SPECIAL_BOX_MIN, buildLayout, randomLayout, LAYOUTS, type Layout } from './layouts';
-import { randomPiece, type Piece } from './pieces';
+import { JUNK, randomPiece, type Piece } from './pieces';
+import { dayRule, type DayRule } from './days';
 import { Rng } from './rng';
 
 export const HAND_SIZE = 3;
@@ -29,6 +30,14 @@ export interface MoveResult {
   newDay: boolean;
   handRefilled: boolean;
   gameOver: boolean;
+  /** 끝난 이유 */
+  overReason: 'full' | 'deadline' | null;
+  /** 이번 수 전 오늘 보낸 상자 수 (진행 칸 표시용) */
+  shippedTodayBefore: number;
+  /** 하루를 끝냈을 때 남은 수 보너스 */
+  movesBonus: number;
+  /** 새로 떨어진 반품 칸 */
+  junk: number[];
 }
 
 export interface GameOptions {
@@ -53,7 +62,12 @@ export class Game {
   /** 공유용 기록: 판마다 그 수에 보낸 상자 수 */
   history: number[] = [];
   /** 도움 강도 0~1 (밸런스 조정용) */
-  assist = 0.85;
+  assist = 0.35;
+  rule: DayRule = dayRule(1);
+  movesLeft = this.rule.moves;
+  shippedToday = 0;
+  movesToday = 0;
+  overReason: 'full' | 'deadline' | null = null;
 
   constructor(opts: GameOptions) {
     this.rng = new Rng(opts.seed);
@@ -98,16 +112,16 @@ export class Game {
    */
   private refillHand(): void {
     const fill = this.fillRatio();
-    // 날이 지날수록 도움을 줄여 점점 어려워집니다
-    const dayFactor = Math.max(0.35, 1 - 0.1 * (this.day - 1));
-    const helpChance = this.assist * dayFactor * Math.min(0.85, 0.2 + fill * 1.0);
+    // 첫날은 넉넉히 도와주고, 이후로는 실력 싸움
+    const dayHelp = this.day === 1 ? 2 : this.day === 2 ? 1.4 : 1;
+    const helpChance = Math.min(0.9, this.assist * dayHelp * Math.min(0.85, 0.2 + fill * 1.0));
     const hand: Piece[] = [];
     for (let slot = 0; slot < HAND_SIZE; slot++) {
       let chosen: Piece | null = null;
       let fallback: Piece | null = null;
       const wantHelp = this.rng.next() < helpChance;
       for (let attempt = 0; attempt < 24; attempt++) {
-        const p = randomPiece(this.rng);
+        const p = randomPiece(this.rng, this.rule.bigItems);
         if (!this.fitsAnywhere(p)) continue;
         if (!fallback) fallback = p;
         if (!wantHelp || this.canShipWith(p)) {
@@ -115,7 +129,7 @@ export class Game {
           break;
         }
       }
-      hand.push(chosen ?? fallback ?? randomPiece(this.rng));
+      hand.push(chosen ?? fallback ?? randomPiece(this.rng, this.rule.bigItems));
     }
     this.hand = hand;
   }
@@ -185,13 +199,29 @@ export class Game {
     this.score += total;
     this.history.push(multi);
 
-    let newDay = false;
-    const before = Math.floor(this.shippedCount / SHIPS_PER_DAY);
+    const shippedTodayBefore = this.shippedToday;
     this.shippedCount += multi;
-    if (Math.floor(this.shippedCount / SHIPS_PER_DAY) > before) {
+    this.shippedToday += multi;
+    this.movesToday++;
+    this.movesLeft--;
+
+    let newDay = false;
+    let movesBonus = 0;
+    const junk: number[] = [];
+    if (this.shippedToday >= SHIPS_PER_DAY) {
+      // 하루 마감 성공: 남은 수만큼 보너스, 새 창고와 새 규칙
+      movesBonus = Math.max(0, this.movesLeft) * 15;
+      this.score += movesBonus;
       this.day++;
+      this.shippedToday -= SHIPS_PER_DAY;
+      this.rule = dayRule(this.day);
+      this.movesLeft = this.rule.moves;
+      this.movesToday = 0;
       this.layout = randomLayout(this.rng, this.layout.name);
       newDay = true;
+      junk.push(...this.dropJunk(this.rule.junkAtStart));
+    } else if (this.rule.junkEvery > 0 && this.movesToday % this.rule.junkEvery === 0) {
+      junk.push(...this.dropJunk(1));
     }
 
     let handRefilled = false;
@@ -199,7 +229,43 @@ export class Game {
       this.refillHand();
       handRefilled = true;
     }
-    this.over = !this.anyMove();
-    return { placed, placePoints, shipped, multi, streak: this.streak, clearBonus, total, newDay, handRefilled, gameOver: this.over };
+    if (this.movesLeft <= 0 && !newDay) this.overReason = 'deadline';
+    else if (!this.anyMove()) this.overReason = 'full';
+    this.over = this.overReason !== null;
+    return {
+      placed,
+      placePoints,
+      shipped,
+      multi,
+      streak: this.streak,
+      clearBonus,
+      total: total + movesBonus,
+      newDay,
+      handRefilled,
+      gameOver: this.over,
+      overReason: this.overReason,
+      shippedTodayBefore,
+      movesBonus,
+      junk,
+    };
+  }
+
+  /** 반품을 빈 칸에 떨어뜨립니다. 상자를 저절로 꽉 채우는 자리는 피합니다. */
+  private dropJunk(n: number): number[] {
+    const out: number[] = [];
+    for (let k = 0; k < n; k++) {
+      const empty: number[] = [];
+      for (let i = 0; i < CELLS; i++) {
+        if (this.board[i] !== -1) continue;
+        const box = this.layout.boxes[this.layout.boxOf[i]];
+        const filled = box.filter((j) => this.board[j] !== -1).length;
+        if (filled + 1 < box.length) empty.push(i);
+      }
+      if (!empty.length) break;
+      const i = empty[this.rng.int(empty.length)];
+      this.board[i] = JUNK;
+      out.push(i);
+    }
+    return out;
   }
 }

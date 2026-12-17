@@ -4,7 +4,8 @@ import { TitleScene } from './game/TitleScene';
 import { makeItemTextures } from './game/textures';
 import { C, H, W } from './game/theme';
 import { Tweens } from './game/tween';
-import { unlockAudio } from './game/audio';
+import { loadedSoundCount, unlockAudio } from './game/audio';
+import { loadImages } from './game/images';
 
 async function main() {
   const app = new Application();
@@ -28,6 +29,7 @@ async function main() {
   fit();
   app.renderer.on('resize', fit);
 
+  await loadImages();
   const tweens = new Tweens();
   const itemTextures = makeItemTextures(app.renderer);
   let scene: (Container & { update?(dt: number): void }) | null = null;
@@ -54,6 +56,7 @@ async function main() {
   };
 
   window.addEventListener('pointerdown', unlockAudio, { once: true });
+  (window as unknown as { __sfx?: () => number }).__sfx = loadedSoundCount;
 
   app.ticker.add((t) => {
     tweens.update(t.deltaMS);

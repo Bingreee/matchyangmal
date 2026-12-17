@@ -1,12 +1,13 @@
 import { Container, Graphics, Sprite, Text, type FederatedPointerEvent, type Texture } from 'pixi.js';
 import { Game, SHIPS_PER_DAY, type MoveResult, type ShippedBox } from '../core/game';
 import { SIZE } from '../core/layouts';
-import { ITEMS, type Piece } from '../core/pieces';
+import { ITEMS, JUNK, type Piece } from '../core/pieces';
 import { hashSeed } from '../core/rng';
 import { buzz, sfx } from './audio';
 import { buildShareText, shareText } from './share';
 import { persist, save, todayKey } from './storage';
-import { boxIcon, heartIcon, homeIcon, truckIcon } from './textures';
+import { heartIcon, homeIcon } from './textures';
+import { img } from './images';
 import { BOARD_X, BOARD_Y, C, CELL, DRAG_LIFT, H, TRAY_SCALE, TRAY_Y, W } from './theme';
 import { Intro } from './intro';
 import { ease, type Tweens } from './tween';
@@ -53,6 +54,8 @@ export class GameScene extends Container {
   private scoreText!: Text;
   private bestText!: Text;
   private dayText!: Text;
+  private movesText!: Text;
+  private movesBadge!: Container;
   private pips: Container[] = [];
   private shownScore = 0;
   private tutorial: Text | null = null;
@@ -109,7 +112,9 @@ export class GameScene extends Container {
     for (let i = 0; i < SHIPS_PER_DAY; i++) {
       const pip = new Container();
       const bg = new Graphics().roundRect(-19, -19, 38, 38, 10).fill({ color: C.shelf, alpha: 0.12 });
-      const box = boxIcon(30);
+      // 그림 크기는 안쪽에서 맞추고, 바깥 컨테이너의 scale은 1이 기준이 되게 합니다
+      const box = new Container();
+      box.addChild(img('box', 36));
       box.alpha = 0;
       box.label = 'box';
       pip.addChild(bg, box);
@@ -118,7 +123,17 @@ export class GameScene extends Container {
       this.pips.push(pip);
     }
 
-    this.uiLayer.addChild(home, this.scoreText, this.bestText, dayBar);
+    // 남은 수 (마감)
+    this.movesBadge = new Container();
+    const mbg = new Graphics().roundRect(-62, -46, 124, 92, 26).fill(0xffffff).roundRect(-62, -46, 124, 92, 26).stroke({ width: 4, color: 0xe5cfae });
+    const mcap = label('남은 수', 20, C.inkSoft, { fontWeight: '700' });
+    mcap.y = -22;
+    this.movesText = label('0', 44, C.ink);
+    this.movesText.y = 12;
+    this.movesBadge.addChild(mbg, mcap, this.movesText);
+    this.movesBadge.position.set(W - 82, 78);
+
+    this.uiLayer.addChild(home, this.scoreText, this.bestText, dayBar, this.movesBadge);
 
     // 판
     this.board.position.set(BOARD_X, BOARD_Y);
@@ -179,6 +194,7 @@ export class GameScene extends Container {
       full: GameScene.firstIntro,
       onDone: () => {
         this.ready = true;
+        this.newDayTransition(null);
       },
     });
     GameScene.firstIntro = false;
@@ -267,16 +283,21 @@ export class GameScene extends Container {
     return v;
   }
 
+  /** 긴 물건도 받침대 칸(약 210px) 안에 들어오게 줄입니다 */
+  private trayScale(p: Piece): number {
+    return Math.min(TRAY_SCALE, 210 / (Math.max(p.w, p.h) * CELL));
+  }
+
   private refreshTray(animate: boolean): void {
     this.game.hand.forEach((p, i) => {
       if (this.trayViews[i] || !p) return;
       const v = this.makePieceView(p);
       v.position.set(TRAY_X[i], TRAY_Y);
-      v.scale.set(TRAY_SCALE);
+      v.scale.set(this.trayScale(p));
       v.eventMode = 'static';
       v.cursor = 'grab';
       // 작은 물건도 잡기 쉽도록 넉넉한 터치 영역
-      v.hitArea = { contains: (x: number, y: number) => Math.abs(x) < 220 / TRAY_SCALE / 2 && Math.abs(y) < 240 / TRAY_SCALE / 2 };
+      v.hitArea = { contains: (x: number, y: number) => Math.abs(x) < 220 / this.trayScale(p) / 2 && Math.abs(y) < 240 / this.trayScale(p) / 2 };
       v.on('pointerdown', (e) => this.onDown(i, e));
       this.trayLayer.addChild(v);
       this.trayViews[i] = v;
@@ -382,7 +403,7 @@ export class GameScene extends Container {
       220,
       (k) => {
         v.position.set(sx + (TRAY_X[d.idx] - sx) * k, sy + (TRAY_Y - sy) * k);
-        v.scale.set(ss + (TRAY_SCALE - ss) * k);
+        v.scale.set(ss + (this.trayScale(d.piece) - ss) * k);
       },
       { done: () => this.updateTrayDim() },
     );
@@ -430,10 +451,12 @@ export class GameScene extends Container {
         }
         await this.tw.wait(150);
         this.pendingAnims--;
-        this.newDayTransition();
+        this.newDayTransition(res);
       };
       void go();
     }
+    if (!res.newDay && res.junk.length) this.dropJunk(res.junk);
+    this.updateMoves();
     if (res.handRefilled) this.refreshTray(true);
     else this.updateTrayDim();
 
@@ -517,9 +540,12 @@ export class GameScene extends Container {
     parcel.addChild(lid, mask, tapeWrap, outline);
     this.fxLayer.addChild(parcel);
 
-    const ordinal = this.game.shippedCount - res.multi + res.shipped.indexOf(box);
-    const pipIdx = ordinal % SHIPS_PER_DAY;
-    const shipDay = Math.floor(ordinal / SHIPS_PER_DAY) + 1;
+    let pipIdx = res.shippedTodayBefore + res.shipped.indexOf(box);
+    let shipDay = res.newDay ? this.game.day - 1 : this.game.day;
+    if (pipIdx >= SHIPS_PER_DAY) {
+      pipIdx -= SHIPS_PER_DAY;
+      shipDay++;
+    }
     this.parcels++;
     const pip = this.pips[pipIdx];
     const target = { x: pip.x - BOARD_X, y: pip.parent!.y - BOARD_Y };
@@ -560,6 +586,39 @@ export class GameScene extends Container {
     void seq();
   }
 
+  private updateMoves(): void {
+    const n = this.game.movesLeft;
+    this.movesText.text = String(n);
+    const danger = n <= 5;
+    this.movesText.style.fill = danger ? C.accentDark : C.ink;
+    if (danger) {
+      const b = this.movesBadge;
+      void this.tw.run(300, (k) => b.scale.set(1 + 0.15 * Math.sin(k * Math.PI)));
+    }
+  }
+
+  /** 반품이 위에서 툭 떨어집니다 */
+  private dropJunk(cells: number[]): void {
+    cells.forEach((i, n) => {
+      const s = new Sprite(this.host.itemTextures[JUNK]);
+      s.anchor.set(0.5);
+      const x = (i % SIZE) * CELL + CELL / 2;
+      const y = Math.floor(i / SIZE) * CELL + CELL / 2;
+      s.position.set(x, y - 300);
+      s.alpha = 0;
+      this.itemLayer.addChild(s);
+      this.sprites.set(i, s);
+      void this.tw.run(
+        380,
+        (k) => {
+          s.y = y - 300 * (1 - k);
+          s.alpha = Math.min(1, k * 3);
+        },
+        { ease: ease.inCubic, delay: n * 110, done: () => sfx.invalid() },
+      );
+    });
+  }
+
   private fillPip(i: number): void {
     const box = this.pips[i].getChildByLabel('box');
     if (!box) return;
@@ -569,8 +628,9 @@ export class GameScene extends Container {
 
   private updateDay(animate: boolean): void {
     this.shownDay = this.game.day;
-    this.dayText.text = `${this.game.day}일차 · ${this.game.layout.name}`;
-    const filled = this.game.shippedCount % SHIPS_PER_DAY;
+    this.dayText.text = `${this.game.day}일차 · ${this.game.rule.title}`;
+    this.updateMoves();
+    const filled = this.game.shippedToday;
     this.pips.forEach((p, i) => {
       const b = p.getChildByLabel('box');
       if (b) {
@@ -584,22 +644,27 @@ export class GameScene extends Container {
     }
   }
 
-  private newDayTransition(): void {
+  private newDayTransition(res: MoveResult | null): void {
     sfx.newDay();
+    const r = this.game.rule;
     const banner = new Container();
-    const bg = new Graphics().roundRect(-280, -90, 560, 180, 36).fill({ color: C.ink, alpha: 0.92 });
-    const t1 = label(`${this.game.day}일차 시작!`, 52, C.white);
-    t1.y = -26;
-    const t2 = label(`새 창고: ${this.game.layout.name}`, 30, C.glow);
-    t2.y = 38;
-    banner.addChild(bg, t1, t2);
+    const bg = new Graphics().roundRect(-300, -150, 600, 300, 36).fill({ color: C.ink, alpha: 0.94 });
+    const t0 = label(res ? `마감 성공! 남은 수 보너스 +${res.movesBonus}` : '오늘의 할 일', 26, C.glow, { fontWeight: '700' });
+    t0.y = -100;
+    const t1 = label(`${this.game.day}일차 · ${r.title}`, 50, C.white);
+    t1.y = -40;
+    const t2 = label(r.desc, 28, 0xffe9c7, { fontWeight: '700', wordWrap: true, wordWrapWidth: 540 });
+    t2.y = 30;
+    const t3 = label(`${r.moves}수 안에 상자 ${SHIPS_PER_DAY}개 배송`, 30, C.glow);
+    t3.y = 95;
+    banner.addChild(bg, t0, t1, t2, t3);
     banner.position.set(W / 2, BOARD_Y + 4 * CELL);
     banner.scale.set(0);
     this.addChild(banner);
     // 상자 배치가 바뀌는 모습
     const old = this.cellsG;
     const oldB = this.borderG;
-    void this.tw.run(250, (k) => {
+    if (res) void this.tw.run(250, (k) => {
       old.alpha = 1 - k * 0.6;
       oldB.alpha = 1 - k;
     }).then(() => {
@@ -612,9 +677,12 @@ export class GameScene extends Container {
     this.updateDay(true);
     void this.tw
       .run(300, (k) => banner.scale.set(k), { ease: ease.outBack })
-      .then(() => this.tw.wait(1000))
+      .then(() => this.tw.wait(1700))
       .then(() => this.tw.run(250, (k) => (banner.alpha = 1 - k)))
-      .then(() => banner.destroy({ children: true }));
+      .then(() => {
+        banner.destroy({ children: true });
+        if (res?.junk.length) this.dropJunk(res.junk);
+      });
   }
 
   private showCombo(res: MoveResult): void {
@@ -718,13 +786,13 @@ export class GameScene extends Container {
       .fill(0xd8b78f)
       .roundRect(-300, -ph / 2, 600, ph, 44)
       .fill(C.bg);
-    const title = label('창고가 꽉 찼어요!', 46, C.ink);
+    const title = label(g.overReason === 'deadline' ? '배송 마감을 놓쳤어요!' : '더 넣을 자리가 없어요!', 46, C.ink);
     title.y = -ph / 2 + 70;
-    const emo = truckIcon(130);
+    const emo = img('truck', 150);
     emo.y = -ph / 2 + 160;
     const score = label(g.score.toLocaleString('ko-KR') + '점', 76, C.accentDark);
     score.y = -ph / 2 + 260;
-    const sub = label(`상자 ${g.shippedCount}개 배송 · ${g.day}일차까지`, 28, C.inkSoft, { fontWeight: '700' });
+    const sub = label(`${g.day}일차 · 상자 ${g.shippedCount}개 배송`, 28, C.inkSoft, { fontWeight: '700' });
     sub.y = -ph / 2 + 330;
     panel.addChild(bg, title, emo, score, sub);
     if (newBest) {

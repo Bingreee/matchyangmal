@@ -1,7 +1,8 @@
-import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
+import { Container, Graphics, type Texture } from 'pixi.js';
 import { SIZE } from '../core/layouts';
 import { sfx } from './audio';
-import { boxIcon, mix, shade } from './textures';
+import { mix, shade } from './textures';
+import { img, type ImgName } from './images';
 import { C, CELL, H, W } from './theme';
 import { ease, type Tweens } from './tween';
 
@@ -146,53 +147,92 @@ export class Intro {
 
   private buildScenery(): void {
     const s = this.scenery;
-    const top = -1500;
-    // 벽 (골강판)
-    const wall = new Graphics().rect(-200, top, W + 400, 1500 + 200).fill(C.wall);
-    for (let x = -200; x < W + 200; x += 36) wall.rect(x, top, 14, 1700).fill({ color: 0xffffff, alpha: 0.18 });
-    // 아래로 갈수록 바닥색으로
-    for (let k = 0; k < 20; k++) wall.rect(-200, -200 + k * 10, W + 400, 10).fill({ color: C.bg, alpha: k / 20 });
+    const top = -1700;
+    // 창고 벽: 위는 어둡고 아래로 밝아지는 골강판
+    const wall = new Graphics();
+    const bands = 40;
+    for (let k = 0; k < bands; k++) {
+      const y = top + (k * 1700) / bands;
+      wall.rect(-300, y, W + 600, 1700 / bands + 1).fill(mix(0x8d8478, C.wall, k / bands));
+    }
+    for (let x = -300; x < W + 300; x += 30) wall.rect(x, top, 10, 1700).fill({ color: 0xffffff, alpha: 0.07 });
+    // 높은 창에서 들어오는 빛
+    for (const x of [140, 470]) {
+      wall.rect(x, top + 80, 120, 70).fill({ color: 0xfff6d8, alpha: 0.85 });
+      wall.poly([x, top + 150, x + 120, top + 150, x + 260, top + 1300, x + 40, top + 1300]).fill({ color: 0xfff3c4, alpha: 0.12 });
+    }
     s.addChild(wall);
-    // 선반
+
+    // 철제 선반 + 3D 상자
     const rack = new Graphics();
-    for (const y of [-1180, -820]) rack.rect(-40, y, W + 80, 22).fill(0xe8743b).rect(-40, y + 22, W + 80, 6).fill(0xb8552a);
-    for (const x of [20, W - 44]) rack.rect(x, -1400, 24, 1100).fill(0x3e6db5);
+    for (const x of [-10, W - 20]) rack.rect(x, top + 220, 30, 1250).fill(0x2f5fa8).rect(x + 4, top + 220, 6, 1250).fill({ color: 0xffffff, alpha: 0.2 });
     s.addChild(rack);
-    // 선반 위 상자들
-    const shelfBoxes = (y: number) => {
-      for (let x = 60; x < W - 40; x += 92 + Math.random() * 20) {
-        const b = boxIcon(70 + Math.random() * 20);
-        b.position.set(x, y - 30);
+    const names: ImgName[] = ['bear', 'plant', 'shoe', 'gift', 'laptop', 'socks', 'jeans', 'coffee', 'choco', 'headphones', 'books', 'gamepad', 'orange'];
+    const pick = () => names[Math.floor(Math.random() * names.length)];
+    for (const y of [top + 560, top + 900]) {
+      let x = 50;
+      while (x < W - 30) {
+        const size = 90 + Math.random() * 40;
+        const b = img('box', size);
+        b.anchor.set(0.5, 0.92);
+        b.position.set(x + size / 2, y);
+        b.tint = 0xdedede;
         s.addChild(b);
+        x += size * 0.82;
       }
-    };
-    shelfBoxes(-1190);
-    shelfBoxes(-830);
-    // 산처럼 쌓인 물건 더미
+      rack.rect(-20, y - 4, W + 40, 22).fill(0xe8743b).rect(-20, y + 18, W + 40, 6).fill(0xa94e25);
+    }
+    s.addChild(rack);
+
+    // 바닥 + 안전선
+    const floor = new Graphics()
+      .rect(-300, -420, W + 600, 520)
+      .fill(0xcfc2ae)
+      .rect(-300, -420, W + 600, 8)
+      .fill({ color: 0x000000, alpha: 0.12 })
+      .rect(-300, -120, W + 600, 14)
+      .fill(0xf2c230);
+    for (let x = -300; x < W + 300; x += 60) floor.poly([x, -120, x + 26, -120, x + 12, -106, x - 14, -106]).fill(0x2b2b2b);
+    // 아래로 게임 배경색에 녹아들기
+    for (let k = 0; k < 16; k++) floor.rect(-300, -100 + k * 12, W + 600, 12).fill({ color: C.bg, alpha: k / 16 });
+    s.addChild(floor);
+
+    // 산처럼 쌓인 택배 더미: 뒤(작고 어둡게) → 앞(크고 밝게)
     const pile = new Container();
-    const rows = [7, 6, 5, 4, 3, 2];
-    let y = -220;
-    rows.forEach((n, ri) => {
-      const size = 118 - ri * 6;
+    const base = -300;
+    const rows = 7;
+    for (let ri = rows - 1; ri >= 0; ri--) {
+      // ri: 0이 맨 아래 앞줄
+      const n = 7 - ri;
+      const size = 190 - ri * 12;
+      const y = base - ri * size * 0.55;
+      const depthTint = mix(0xffffff, 0x9a9083, Math.min(1, ri * 0.09));
       for (let i = 0; i < n; i++) {
-        const x = W / 2 + (i - (n - 1) / 2) * (size * 0.92) + (Math.random() - 0.5) * 14;
-        if (Math.random() < 0.28 && ri < 4) {
-          // 상자 사이사이 물건 블록
-          const t = new Sprite(this.p.itemTextures[Math.floor(Math.random() * this.p.itemTextures.length)]);
-          t.anchor.set(0.5);
-          t.scale.set(0.9);
-          t.rotation = (Math.random() - 0.5) * 0.5;
-          t.position.set(x, y + 10);
-          pile.addChild(t);
-        } else {
-          const b = boxIcon(size);
-          b.position.set(x, y);
-          b.rotation = (Math.random() - 0.5) * 0.12;
-          pile.addChild(b);
+        const x = W / 2 + (i - (n - 1) / 2) * size * 0.78 + (Math.random() - 0.5) * 24;
+        const sp = img('box', size * (0.85 + Math.random() * 0.25));
+        sp.anchor.set(0.5, 0.9);
+        sp.position.set(x, y);
+        sp.rotation = (Math.random() - 0.5) * 0.25;
+        sp.scale.x *= Math.random() < 0.5 ? -1 : 1;
+        sp.tint = depthTint;
+        pile.addChild(sp);
+        // 상자 틈 사이로 삐져나온 물건들
+        if (Math.random() < 0.45) {
+          const it = img(pick(), size * 0.45);
+          it.position.set(x + (Math.random() - 0.5) * size * 0.5, y - size * 0.75);
+          it.rotation = (Math.random() - 0.5) * 0.8;
+          it.tint = depthTint;
+          pile.addChild(it);
         }
       }
-      y -= size * 0.7;
-    });
+    }
+    // 바닥에 흩어진 물건
+    for (let i = 0; i < 6; i++) {
+      const it = img(pick(), 80 + Math.random() * 30);
+      it.position.set(60 + i * 120 + (Math.random() - 0.5) * 40, base + 40 + Math.random() * 30);
+      it.rotation = (Math.random() - 0.5) * 0.6;
+      pile.addChild(it);
+    }
     s.addChild(pile);
     this.p.world.addChildAt(s, 0);
   }
@@ -206,7 +246,7 @@ export class Intro {
     const stop = () => this.skipped;
 
     if (this.p.full) {
-      const startY = H / 2 + 1150;
+      const startY = H / 2 + 1250;
       world.position.y = startY;
       world.scale.set(1.15);
       await this.tw.wait(350);

@@ -12,20 +12,26 @@ export interface Piece {
 
 export interface ItemKind {
   name: string;
+  /** 그림 이름 (src/game/images.ts) */
+  img: 'bear' | 'books' | 'gamepad' | 'gift' | 'headphones' | 'orange' | 'plant' | 'shoe' | 'box';
   color: number;
 }
 
-/** 블록 색. 크라프트 상자 위에서 또렷이 보이는 맑은 색들 */
+/** 택배로 보내는 물건들. color는 물건을 받치는 완충 받침의 색 */
 export const ITEMS: ItemKind[] = [
-  { name: '코랄', color: 0xff6f61 },
-  { name: '하늘', color: 0x4aa8ff },
-  { name: '민트', color: 0x2fc39a },
-  { name: '레몬', color: 0xffbf2e },
-  { name: '라일락', color: 0x9a7cff },
-  { name: '핑크', color: 0xff73b0 },
-  { name: '청록', color: 0x1fb5c9 },
-  { name: '오렌지', color: 0xff9133 },
+  { name: '선물', img: 'gift', color: 0xff6b7a },
+  { name: '책', img: 'books', color: 0x5fb4e8 },
+  { name: '곰인형', img: 'bear', color: 0xe0a15e },
+  { name: '화분', img: 'plant', color: 0x6fbf6a },
+  { name: '운동화', img: 'shoe', color: 0xa98ff0 },
+  { name: '게임기', img: 'gamepad', color: 0x7563d9 },
+  { name: '귤', img: 'orange', color: 0xffa23a },
+  { name: '헤드폰', img: 'headphones', color: 0x8fa3b5 },
 ];
+
+/** 반품: 플레이어가 고를 수 없고 바닥에 떨어지는 방해물 */
+export const JUNK = ITEMS.length;
+ITEMS.push({ name: '반품', img: 'box', color: 0x8c8c8c });
 
 interface ShapeDef {
   key: string;
@@ -109,10 +115,13 @@ export const PIECES: { piece: Piece; weight: number }[] = (() => {
 
 const TOTAL_WEIGHT = PIECES.reduce((a, p) => a + p.weight, 0);
 
-export function randomPiece(rng: Rng): Piece {
-  let x = rng.next() * TOTAL_WEIGHT;
+const BIG_WEIGHT = PIECES.reduce((a, p) => a + p.weight * (p.piece.cells.length >= 5 ? 3 : 1), 0);
+
+/** bigItems면 5칸 이상 큰 물건이 3배 자주 나옵니다 */
+export function randomPiece(rng: Rng, bigItems = false): Piece {
+  let x = rng.next() * (bigItems ? BIG_WEIGHT : TOTAL_WEIGHT);
   for (const p of PIECES) {
-    x -= p.weight;
+    x -= p.weight * (bigItems && p.piece.cells.length >= 5 ? 3 : 1);
     if (x <= 0) return p.piece;
   }
   return PIECES[PIECES.length - 1].piece;

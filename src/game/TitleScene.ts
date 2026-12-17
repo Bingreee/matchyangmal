@@ -3,7 +3,8 @@ import { isMuted, setMuted } from './audio';
 import type { Mode } from './GameScene';
 import { dailyStreak, save, todayKey } from './storage';
 import { C, H, W } from './theme';
-import { boxIcon, speakerIcon } from './textures';
+import { speakerIcon } from './textures';
+import { img } from './images';
 import { ease, type Tweens } from './tween';
 import { backdrop, button, label } from './ui';
 
@@ -15,7 +16,7 @@ export class TitleScene extends Container {
     super();
     this.addChild(backdrop(W, H));
 
-    this.boxEmoji = boxIcon(220);
+    this.boxEmoji = img('box', 260);
     this.boxEmoji.position.set(W / 2, 300);
     const title = label('꽉꽉 택배', 108, C.ink, { stroke: { color: 0xffffff, width: 14 } });
     title.position.set(W / 2, 500);
@@ -50,7 +51,7 @@ export class TitleScene extends Container {
     mute.position.set(W - 70, 70);
     this.addChild(mute);
 
-    const ver = label('프로토타입 v0.2', 22, C.inkSoft, { fontWeight: '600' });
+    const ver = label('프로토타입 v0.3', 22, C.inkSoft, { fontWeight: '600' });
     ver.alpha = 0.6;
     ver.position.set(W / 2, H - 50);
     this.addChild(ver);
