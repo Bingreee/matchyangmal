@@ -128,3 +128,24 @@ describe('하루 마감', () => {
     for (const b of g.layout.boxes) expect(b.every((i) => g.board[i] !== -1)).toBe(false);
   });
 });
+
+describe('새 날 창고 바뀜', () => {
+  it('새 배치에서 남은 물건만으로 꽉 찬 상자는 바로 배송된다', () => {
+    let checked = 0;
+    for (let seed = 0; seed < 200 && checked < 20; seed++) {
+      const g = new Game({ seed });
+      while (!g.over && g.moves < 300) {
+        const h = g.hand.findIndex((p) => p && g.fitsAnywhere(p));
+        if (h < 0) break;
+        const p = g.hand[h]!;
+        let res = null;
+        for (let r = 0; r < SIZE && !res; r++) for (let c = 0; c < SIZE && !res; c++) if (g.canPlace(p, r, c)) res = g.place(h, r, c);
+        if (res?.newDay) {
+          checked++;
+          for (const b of g.layout.boxes) expect(b.every((i) => g.board[i] !== -1)).toBe(false);
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+});

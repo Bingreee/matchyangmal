@@ -38,6 +38,8 @@ export interface MoveResult {
   movesBonus: number;
   /** 새로 떨어진 반품 칸 */
   junk: number[];
+  /** 새 날 시작 때 남은 물건만으로 꽉 차서 바로 배송된 상자 (새 날의 첫 상자들) */
+  autoShipped: ShippedBox[];
 }
 
 export interface GameOptions {
@@ -168,20 +170,7 @@ export class Game {
     this.moves++;
     const placePoints = p.cells.length;
 
-    const shipped: ShippedBox[] = [];
-    this.layout.boxes.forEach((cells, b) => {
-      if (cells.every((i) => this.board[i] !== -1)) {
-        const special = cells.length >= SPECIAL_BOX_MIN;
-        shipped.push({
-          box: b,
-          cells,
-          items: cells.map((i) => this.board[i]),
-          points: cells.length * 10 * (special ? 2 : 1),
-          special,
-        });
-      }
-    });
-    for (const s of shipped) for (const i of s.cells) this.board[i] = -1;
+    const shipped = this.shipFullBoxes();
 
     const multi = shipped.length;
     if (multi > 0) this.streak++;
@@ -207,6 +196,7 @@ export class Game {
 
     let newDay = false;
     let movesBonus = 0;
+    let autoShipped: ShippedBox[] = [];
     const junk: number[] = [];
     if (this.shippedToday >= SHIPS_PER_DAY) {
       // 하루 마감 성공: 남은 수만큼 보너스, 새 창고와 새 규칙
@@ -219,6 +209,11 @@ export class Game {
       this.movesToday = 0;
       this.layout = randomLayout(this.rng, this.layout.name);
       newDay = true;
+      // 새 창고 배치에서 남은 물건만으로 이미 꽉 찬 상자는 바로 배송합니다
+      autoShipped = this.shipFullBoxes();
+      for (const a of autoShipped) this.score += a.points;
+      this.shippedCount += autoShipped.length;
+      this.shippedToday += autoShipped.length;
       junk.push(...this.dropJunk(this.rule.junkAtStart));
     } else if (this.rule.junkEvery > 0 && this.movesToday % this.rule.junkEvery === 0) {
       junk.push(...this.dropJunk(1));
@@ -247,7 +242,27 @@ export class Game {
       shippedTodayBefore,
       movesBonus,
       junk,
+      autoShipped,
     };
+  }
+
+  /** 꽉 찬 상자를 모두 찾아 비우고 목록을 돌려줍니다 */
+  private shipFullBoxes(): ShippedBox[] {
+    const shipped: ShippedBox[] = [];
+    this.layout.boxes.forEach((cells, b) => {
+      if (cells.every((i) => this.board[i] !== -1)) {
+        const special = cells.length >= SPECIAL_BOX_MIN;
+        shipped.push({
+          box: b,
+          cells,
+          items: cells.map((i) => this.board[i]),
+          points: cells.length * 10 * (special ? 2 : 1),
+          special,
+        });
+      }
+    });
+    for (const s of shipped) for (const i of s.cells) this.board[i] = -1;
+    return shipped;
   }
 
   /** 반품을 빈 칸에 떨어뜨립니다. 상자를 저절로 꽉 채우는 자리는 피합니다. */

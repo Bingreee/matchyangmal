@@ -420,12 +420,21 @@ export class GameScene extends Container {
       s.anchor.set(0.5);
       s.position.set((i % SIZE) * CELL + CELL / 2, Math.floor(i / SIZE) * CELL + CELL / 2);
       this.itemLayer.addChild(s);
+      this.sprites.get(i)?.destroy();
       this.sprites.set(i, s);
       void this.tw.run(180, (k) => s.scale.set(1.18 - 0.18 * k), { ease: ease.outBack });
     }
 
     // 배송
-    res.shipped.forEach((box, n) => this.shipBox(box, n * 140, res));
+    res.shipped.forEach((box, n) => {
+      let pipIdx = res.shippedTodayBefore + n;
+      let shipDay = res.newDay ? this.game.day - 1 : this.game.day;
+      if (pipIdx >= SHIPS_PER_DAY) {
+        pipIdx -= SHIPS_PER_DAY;
+        shipDay++;
+      }
+      this.shipBox(box, n * 140, pipIdx, shipDay);
+    });
     if (res.multi > 0) {
       if (res.multi >= 2 || res.streak >= 2) sfx.combo(res.multi + res.streak);
       buzz(res.multi >= 2 ? [20, 40, 30] : 25);
@@ -456,6 +465,7 @@ export class GameScene extends Container {
       void go();
     }
     if (!res.newDay && res.junk.length) this.dropJunk(res.junk);
+    if (!res.newDay) this.syncSprites();
     this.updateMoves();
     if (res.handRefilled) this.refreshTray(true);
     else this.updateTrayDim();
@@ -472,7 +482,7 @@ export class GameScene extends Container {
     return this.game.board[i];
   }
 
-  private shipBox(box: ShippedBox, delay: number, res: MoveResult): void {
+  private shipBox(box: ShippedBox, delay: number, pipIdx: number, shipDay: number): void {
     this.pendingAnims++;
     const parcel = new Container();
     let cx = 0;
@@ -540,12 +550,6 @@ export class GameScene extends Container {
     parcel.addChild(lid, mask, tapeWrap, outline);
     this.fxLayer.addChild(parcel);
 
-    let pipIdx = res.shippedTodayBefore + res.shipped.indexOf(box);
-    let shipDay = res.newDay ? this.game.day - 1 : this.game.day;
-    if (pipIdx >= SHIPS_PER_DAY) {
-      pipIdx -= SHIPS_PER_DAY;
-      shipDay++;
-    }
     this.parcels++;
     const pip = this.pips[pipIdx];
     const target = { x: pip.x - BOARD_X, y: pip.parent!.y - BOARD_Y };
@@ -586,6 +590,32 @@ export class GameScene extends Container {
     void seq();
   }
 
+  /**
+   * 화면의 물건과 실제 판 상태를 맞춥니다. 연출 타이밍이 어긋나도
+   * '보이는 것과 실제가 다른' 칸이 남지 않게 하는 안전장치입니다.
+   */
+  private syncSprites(): void {
+    const board = this.game.board;
+    for (let i = 0; i < SIZE * SIZE; i++) {
+      const sp = this.sprites.get(i);
+      if (board[i] === -1) {
+        if (sp) {
+          sp.destroy();
+          this.sprites.delete(i);
+        }
+      } else if (!sp) {
+        const s = new Sprite(this.host.itemTextures[board[i]]);
+        s.anchor.set(0.5);
+        s.position.set((i % SIZE) * CELL + CELL / 2, Math.floor(i / SIZE) * CELL + CELL / 2);
+        this.itemLayer.addChild(s);
+        this.sprites.set(i, s);
+      }
+    }
+    // 어디에도 연결되지 않은 물건 그림 정리
+    const live = new Set(this.sprites.values());
+    for (const ch of [...this.itemLayer.children]) if (!live.has(ch as Sprite)) ch.destroy();
+  }
+
   private updateMoves(): void {
     const n = this.game.movesLeft;
     this.movesText.text = String(n);
@@ -600,6 +630,7 @@ export class GameScene extends Container {
   /** 반품이 위에서 툭 떨어집니다 */
   private dropJunk(cells: number[]): void {
     cells.forEach((i, n) => {
+      if (this.sprites.has(i) || this.game.board[i] !== JUNK) return;
       const s = new Sprite(this.host.itemTextures[JUNK]);
       s.anchor.set(0.5);
       const x = (i % SIZE) * CELL + CELL / 2;
@@ -661,6 +692,12 @@ export class GameScene extends Container {
     banner.position.set(W / 2, BOARD_Y + 4 * CELL);
     banner.scale.set(0);
     this.addChild(banner);
+    if (res) {
+      // 새 창고 배치에서 이미 꽉 찬 상자는 바로 배송, 반품은 바로 떨어짐
+      const overflow = Math.max(0, res.shippedTodayBefore + res.multi - SHIPS_PER_DAY);
+      res.autoShipped.forEach((box, k) => this.shipBox(box, 500 + k * 160, overflow + k, this.game.day));
+      if (res.junk.length) this.dropJunk(res.junk);
+    }
     // 상자 배치가 바뀌는 모습
     const old = this.cellsG;
     const oldB = this.borderG;
@@ -679,10 +716,7 @@ export class GameScene extends Container {
       .run(300, (k) => banner.scale.set(k), { ease: ease.outBack })
       .then(() => this.tw.wait(1700))
       .then(() => this.tw.run(250, (k) => (banner.alpha = 1 - k)))
-      .then(() => {
-        banner.destroy({ children: true });
-        if (res?.junk.length) this.dropJunk(res.junk);
-      });
+      .then(() => banner.destroy({ children: true }));
   }
 
   private showCombo(res: MoveResult): void {
