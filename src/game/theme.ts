@@ -2,10 +2,13 @@ export const W = 720;
 export const H = 1280;
 
 export const FONT = "Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Noto Sans CJK KR', 'Malgun Gothic', system-ui, sans-serif";
-export const EMOJI_FONT = "'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif";
 
 export const C = {
   bg: 0xfbefdc,
+  wall: 0xe9dcc8,
+  carton: 0xd6a466,
+  cartonDark: 0xb07c42,
+  cartonIn: 0xc48f52,
   bgDot: 0xf3dfc0,
   ink: 0x4a2f17,
   inkSoft: 0x8a6a4a,
@@ -23,9 +26,9 @@ export const C = {
   white: 0xffffff,
 };
 
-export const BOARD_X = 40;
-export const BOARD_Y = 290;
-export const CELL = 80;
+export const CELL = 74;
+export const BOARD_X = (720 - CELL * 8) / 2;
+export const BOARD_Y = 304;
 export const TRAY_Y = 1095;
 export const TRAY_SCALE = 0.56;
 /** 끌 때 손가락에 가리지 않도록 조각을 위로 띄우는 거리 */

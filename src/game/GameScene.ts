@@ -6,7 +6,9 @@ import { hashSeed } from '../core/rng';
 import { buzz, sfx } from './audio';
 import { buildShareText, shareText } from './share';
 import { persist, save, todayKey } from './storage';
-import { BOARD_X, BOARD_Y, C, CELL, DRAG_LIFT, EMOJI_FONT, H, TRAY_SCALE, TRAY_Y, W } from './theme';
+import { boxIcon, heartIcon, homeIcon, truckIcon } from './textures';
+import { BOARD_X, BOARD_Y, C, CELL, DRAG_LIFT, H, TRAY_SCALE, TRAY_Y, W } from './theme';
+import { Intro } from './intro';
 import { ease, type Tweens } from './tween';
 import { backdrop, button, label } from './ui';
 
@@ -58,6 +60,13 @@ export class GameScene extends Container {
   private overShown = false;
   private readonly date = todayKey();
   private glowT = 0;
+  private world = new Container();
+  private flapLayer!: Container;
+  private lidLayer = new Container();
+  private intro!: Intro;
+  private ready = false;
+  /** 앱을 켜고 처음 시작할 때만 긴 연출을 보여 줍니다 */
+  static firstIntro = true;
   /** 위쪽 진행 칸이 보여 주는 날 */
   private shownDay = 1;
   private parcels = 0;
@@ -82,7 +91,7 @@ export class GameScene extends Container {
     this.addChild(backdrop(W, H));
 
     // 상단 HUD
-    const home = button('🏠', 84, 76, () => this.host.goTitle(), { color: 0xffffff, dark: 0xe5cfae, textColor: C.ink, size: 36 });
+    const home = button('', 84, 76, () => this.host.goTitle(), { color: 0xffffff, dark: 0xe5cfae, icon: homeIcon(40, C.ink) });
     home.position.set(70, 70);
     this.scoreText = label('0', 84, C.ink);
     this.scoreText.position.set(W / 2, 78);
@@ -92,7 +101,7 @@ export class GameScene extends Container {
 
     // 하루 진행: 트럭 8대
     const dayBar = new Container();
-    dayBar.position.set(0, 222);
+    dayBar.position.set(0, 214);
     this.dayText = label('', 28, C.ink, { fontWeight: '700' });
     this.dayText.anchor.set(0, 0.5);
     this.dayText.position.set(BOARD_X + 6, 0);
@@ -100,8 +109,7 @@ export class GameScene extends Container {
     for (let i = 0; i < SHIPS_PER_DAY; i++) {
       const pip = new Container();
       const bg = new Graphics().roundRect(-19, -19, 38, 38, 10).fill({ color: C.shelf, alpha: 0.12 });
-      const box = new Text({ text: '📦', style: { fontFamily: EMOJI_FONT, fontSize: 26 } });
-      box.anchor.set(0.5);
+      const box = boxIcon(30);
       box.alpha = 0;
       box.label = 'box';
       pip.addChild(bg, box);
@@ -114,25 +122,39 @@ export class GameScene extends Container {
 
     // 판
     this.board.position.set(BOARD_X, BOARD_Y);
-    const shelf = new Graphics()
-      .roundRect(-16, -16, SIZE * CELL + 32, SIZE * CELL + 40, 28)
-      .fill(C.shelfDark)
-      .roundRect(-16, -16, SIZE * CELL + 32, SIZE * CELL + 32, 28)
-      .fill(C.shelf);
-    this.board.addChild(shelf, this.cellsG, this.itemLayer, this.ghostG, this.borderG, this.glowG, this.fxLayer);
+    // 위에서 내려다본 커다란 택배 상자: 바깥 벽 + 안쪽 그림자. 날개는 시작 연출(Intro)이 붙입니다.
+    const B = SIZE * CELL;
+    const T = 16;
+    const carton = new Graphics()
+      .roundRect(-T, -T + 10, B + T * 2, B + T * 2, 12)
+      .fill({ color: 0x3a2410, alpha: 0.2 })
+      .roundRect(-T, -T, B + T * 2, B + T * 2, 10)
+      .fill(C.carton)
+      .rect(-T, -T, B + T * 2, 4)
+      .fill({ color: 0xffffff, alpha: 0.25 })
+      .rect(-2, -2, B + 4, B + 4)
+      .fill(C.cartonDark);
+    const innerShade = new Graphics();
+    for (let k = 0; k < 10; k++) {
+      innerShade.rect(0, k * 1.6, B, 1.6).fill({ color: 0x3a2410, alpha: 0.2 * (1 - k / 10) });
+      innerShade.rect(k * 1.2, 0, 1.2, B).fill({ color: 0x3a2410, alpha: 0.12 * (1 - k / 10) });
+    }
+    this.flapLayer = new Container();
+    this.board.addChild(this.flapLayer, carton, this.cellsG, innerShade, this.itemLayer, this.ghostG, this.borderG, this.glowG, this.fxLayer, this.lidLayer);
 
     // 받침대 (물건 3개)
     const tray = new Graphics().roundRect(24, TRAY_Y - 130, W - 48, 260, 40).fill({ color: C.shelf, alpha: 0.1 });
     this.trayLayer.addChild(tray);
 
-    this.addChild(this.uiLayer, this.board, this.trayLayer, this.dragLayer);
+    this.world.addChild(this.board);
+    this.addChild(this.world, this.uiLayer, this.trayLayer, this.dragLayer);
 
     this.drawLayout();
     this.updateDay(false);
     this.refreshTray(false);
 
     if (!save.tutorialDone) {
-      this.tutorial = label('👆 물건을 끌어다 놓아 상자 하나를 꽉 채우면 배송!', 26, C.ink, { fontWeight: '700' });
+      this.tutorial = label('물건을 끌어다 놓아 칸 하나를 꽉 채우면 배송!', 26, C.ink, { fontWeight: '700' });
       this.tutorial.position.set(W / 2, H - 36);
       this.addChild(this.tutorial);
     }
@@ -140,9 +162,26 @@ export class GameScene extends Container {
     // 입력
     this.eventMode = 'static';
     this.hitArea = { contains: () => true };
+    this.on('pointerdown', () => {
+      if (!this.ready) this.intro.skip();
+    });
     this.on('globalpointermove', (e) => this.onMove(e));
     this.on('pointerup', (e) => this.onUp(e));
     this.on('pointerupoutside', (e) => this.onUp(e));
+
+    this.intro = new Intro(this.host.tweens, {
+      world: this.world,
+      board: this.board,
+      flapLayer: this.flapLayer,
+      lidLayer: this.lidLayer,
+      fadeIn: [this.uiLayer, this.trayLayer, ...(this.tutorial ? [this.tutorial] : [])],
+      itemTextures: this.host.itemTextures,
+      full: GameScene.firstIntro,
+      onDone: () => {
+        this.ready = true;
+      },
+    });
+    GameScene.firstIntro = false;
   }
 
   /** 상자 배치(색, 테두리)를 그립니다. */
@@ -177,8 +216,9 @@ export class GameScene extends Container {
       const c = i % SIZE;
       const col = C.boxTones[tone[layout.boxOf[i]]];
       g.rect(c * CELL, r * CELL, CELL, CELL).fill(col);
-      // 칸 안쪽 오목한 느낌
-      g.roundRect(c * CELL + 8, r * CELL + 8, CELL - 16, CELL - 16, 10).fill({ color: 0x000000, alpha: 0.05 });
+      // 바닥 결 (아주 옅게)
+      g.rect(c * CELL, r * CELL + CELL - 1, CELL, 1).fill({ color: 0x000000, alpha: 0.05 });
+      g.rect(c * CELL + CELL - 1, r * CELL, 1, CELL).fill({ color: 0x000000, alpha: 0.05 });
     }
     // 큰 상자(특별 상자) 표시
     layout.boxes.forEach((cells) => {
@@ -186,17 +226,19 @@ export class GameScene extends Container {
         for (const i of cells) {
           const r = Math.floor(i / SIZE);
           const c = i % SIZE;
-          g.circle(c * CELL + CELL / 2, r * CELL + CELL / 2, 6).fill({ color: 0xff6b8a, alpha: 0.35 });
+          g.circle(c * CELL + CELL / 2, r * CELL + CELL / 2, 5).fill({ color: 0xff6b8a, alpha: 0.4 });
         }
       }
     });
 
+    // 칸막이: 진한 골판지 벽 + 윗면 밝은 선
     const b = this.borderG.clear();
-    this.traceBoxEdges(b, null, 7, C.boxLine, 1);
+    this.traceBoxEdges(b, null, 9, C.boxLine, 1);
+    this.traceBoxEdges(b, null, 3, 0xf2d3a4, 0.9, -2);
   }
 
   /** 상자 경계선을 그립니다. onlyBox가 있으면 그 상자의 바깥선만. */
-  private traceBoxEdges(g: Graphics, onlyBox: number | null, width: number, color: number, alpha: number): void {
+  private traceBoxEdges(g: Graphics, onlyBox: number | null, width: number, color: number, alpha: number, dy = 0): void {
     const { boxOf } = this.game.layout;
     const at = (r: number, c: number) => (r < 0 || c < 0 || r >= SIZE || c >= SIZE ? -1 : boxOf[r * SIZE + c]);
     for (let r = 0; r < SIZE; r++)
@@ -204,7 +246,7 @@ export class GameScene extends Container {
         const me = at(r, c);
         if (onlyBox !== null && me !== onlyBox) continue;
         const x = c * CELL;
-        const y = r * CELL;
+        const y = r * CELL + dy;
         if (at(r - 1, c) !== me) g.moveTo(x, y).lineTo(x + CELL, y);
         if (at(r + 1, c) !== me) g.moveTo(x, y + CELL).lineTo(x + CELL, y + CELL);
         if (at(r, c - 1) !== me) g.moveTo(x, y).lineTo(x, y + CELL);
@@ -266,6 +308,10 @@ export class GameScene extends Container {
   // ───────────────────────── 입력 ─────────────────────────
 
   private onDown(idx: number, e: FederatedPointerEvent): void {
+    if (!this.ready) {
+      this.intro.skip();
+      return;
+    }
     if (this.drag || this.game.over) return;
     const p = this.game.hand[idx];
     const v = this.trayViews[idx];
@@ -360,7 +406,6 @@ export class GameScene extends Container {
     // 배송
     res.shipped.forEach((box, n) => this.shipBox(box, n * 140, res));
     if (res.multi > 0) {
-      sfx.tape();
       if (res.multi >= 2 || res.streak >= 2) sfx.combo(res.multi + res.streak);
       buzz(res.multi >= 2 ? [20, 40, 30] : 25);
       if (this.tutorial) {
@@ -464,8 +509,7 @@ export class GameScene extends Container {
     outline.stroke({ width: 6, color: C.lidDark, cap: 'round' });
     outline.alpha = 0;
     if (box.special) {
-      const heart = new Text({ text: '💝', style: { fontFamily: EMOJI_FONT, fontSize: 54 } });
-      heart.anchor.set(0.5);
+      const heart = heartIcon(48);
       heart.position.set(cx, cy - 4);
       heart.alpha = 0;
       tapeWrap.addChild(heart);
@@ -483,17 +527,19 @@ export class GameScene extends Container {
     const seq = async () => {
       await this.tw.wait(delay);
       // 1) 뚜껑 닫힘
+      sfx.lid();
       await this.tw.run(130, (k) => {
         lid.alpha = k;
         outline.alpha = k;
         tapeWrap.alpha = k;
       });
       // 2) 테이프 찌익
-      if (delay > 0) sfx.tape();
+      sfx.tape();
       await this.tw.run(230, (k) => (tape.scale.x = k), { ease: ease.inOutCubic });
       // 3) 통통
       await this.tw.run(180, (k) => parcel.scale.set(1 + 0.1 * Math.sin(k * Math.PI)));
       // 4) 트럭(위쪽 진행 칸)으로 날아감
+      sfx.whoosh();
       const sx = parcel.x;
       const sy = parcel.y;
       await this.tw.run(
@@ -506,7 +552,7 @@ export class GameScene extends Container {
         { ease: ease.inCubic },
       );
       parcel.destroy({ children: true });
-      sfx.truck();
+      sfx.arrive(pipIdx);
       if (shipDay === this.shownDay) this.fillPip(pipIdx);
       this.parcels--;
       this.pendingAnims--;
@@ -577,7 +623,7 @@ export class GameScene extends Container {
     else if (res.multi === 3) lines.push('트리플 배송!');
     else if (res.multi >= 4) lines.push('대량 배송!!');
     if (res.streak >= 2) lines.push(`연속 배송 ×${res.streak}`);
-    if (res.clearBonus) lines.push('창고 싹 비움! +' + res.clearBonus);
+    if (res.clearBonus) lines.push('상자 싹 비움! +' + res.clearBonus);
     if (res.shipped.some((s) => s.special)) lines.push('하트 상자 배송! ×2');
     if (!lines.length) return;
     const t = label(lines.join('\n'), 54, C.accent, { stroke: { color: 0xffffff, width: 10 }, lineHeight: 64 });
@@ -674,8 +720,7 @@ export class GameScene extends Container {
       .fill(C.bg);
     const title = label('창고가 꽉 찼어요!', 46, C.ink);
     title.y = -ph / 2 + 70;
-    const emo = new Text({ text: '🚚💨', style: { fontFamily: EMOJI_FONT, fontSize: 70 } });
-    emo.anchor.set(0.5);
+    const emo = truckIcon(130);
     emo.y = -ph / 2 + 160;
     const score = label(g.score.toLocaleString('ko-KR') + '점', 76, C.accentDark);
     score.y = -ph / 2 + 260;
@@ -683,7 +728,7 @@ export class GameScene extends Container {
     sub.y = -ph / 2 + 330;
     panel.addChild(bg, title, emo, score, sub);
     if (newBest) {
-      const nb = label('🏆 최고 기록!', 32, C.green);
+      const nb = label('최고 기록 달성!', 32, C.green);
       nb.y = -ph / 2 + 378;
       panel.addChild(nb);
     } else if (this.mode === 'endless') {

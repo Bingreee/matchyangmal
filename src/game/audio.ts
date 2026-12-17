@@ -1,18 +1,75 @@
 /**
- * 효과음을 파일 없이 Web Audio로 합성합니다. (프로토타입용, 나중에 녹음 소리로 교체)
+ * 효과음: Kenney의 CC0 실제 녹음 소리(책 놓는 소리, 천 마찰음, 유리 '팅' 등)를
+ * 상황에 맞게 골라 높낮이를 조금씩 흔들어 재생합니다. 같은 소리가 기계적으로 반복되지 않게 하려는 것입니다.
  */
+import bellUrl from '../assets/sfx/bell.mp3';
+import clickUrl from '../assets/sfx/click.mp3';
+import coinsUrl from '../assets/sfx/coins.mp3';
+import lidUrl from '../assets/sfx/lid.mp3';
+import pickUrl from '../assets/sfx/pick.mp3';
+import place1Url from '../assets/sfx/place1.mp3';
+import place2Url from '../assets/sfx/place2.mp3';
+import place3Url from '../assets/sfx/place3.mp3';
+import tapeUrl from '../assets/sfx/tape.mp3';
+import thudUrl from '../assets/sfx/thud.mp3';
+import tinkUrl from '../assets/sfx/tink.mp3';
+import whooshUrl from '../assets/sfx/whoosh.mp3';
+
+const URLS = {
+  bell: bellUrl,
+  click: clickUrl,
+  coins: coinsUrl,
+  lid: lidUrl,
+  pick: pickUrl,
+  place1: place1Url,
+  place2: place2Url,
+  place3: place3Url,
+  tape: tapeUrl,
+  thud: thudUrl,
+  tink: tinkUrl,
+  whoosh: whooshUrl,
+};
+type Name = keyof typeof URLS;
+
 let ctx: AudioContext | null = null;
-let muted = localStorage.getItem('kk.muted') === '1';
+let master: GainNode | null = null;
+const buffers = new Map<Name, AudioBuffer>();
+let loading = false;
+let muted = (() => {
+  try {
+    return localStorage.getItem('kk.muted') === '1';
+  } catch {
+    return false;
+  }
+})();
 
 function ac(): AudioContext | null {
-  if (muted) return null;
   if (!ctx) {
-    const C = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!C) return null;
-    ctx = new C();
+    const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) return null;
+    ctx = new Ctor();
+    master = ctx.createGain();
+    master.gain.value = 0.8;
+    master.connect(ctx.destination);
   }
   if (ctx.state === 'suspended') void ctx.resume();
+  if (!loading) {
+    loading = true;
+    const c = ctx;
+    for (const [name, url] of Object.entries(URLS) as [Name, string][]) {
+      fetch(url)
+        .then((r) => r.arrayBuffer())
+        .then((b) => c.decodeAudioData(b))
+        .then((buf) => buffers.set(name, buf))
+        .catch(() => {});
+    }
+  }
   return ctx;
+}
+
+/** 첫 터치 때 불러서 소리를 미리 준비합니다 (iOS는 사용자 동작 뒤에만 소리가 납니다). */
+export function unlockAudio(): void {
+  ac();
 }
 
 export function isMuted(): boolean {
@@ -20,70 +77,53 @@ export function isMuted(): boolean {
 }
 export function setMuted(v: boolean): void {
   muted = v;
-  localStorage.setItem('kk.muted', v ? '1' : '0');
+  try {
+    localStorage.setItem('kk.muted', v ? '1' : '0');
+  } catch {
+    /* 무시 */
+  }
 }
 
-function tone(freq: number, dur: number, opts: { type?: OscillatorType; vol?: number; delay?: number; slide?: number } = {}) {
+function play(name: Name, opts: { rate?: number; vol?: number; delay?: number; jitter?: number } = {}): void {
+  if (muted) return;
   const a = ac();
-  if (!a) return;
-  const t0 = a.currentTime + (opts.delay ?? 0);
-  const o = a.createOscillator();
-  const g = a.createGain();
-  o.type = opts.type ?? 'sine';
-  o.frequency.setValueAtTime(freq, t0);
-  if (opts.slide) o.frequency.exponentialRampToValueAtTime(opts.slide, t0 + dur);
-  g.gain.setValueAtTime(0.0001, t0);
-  g.gain.exponentialRampToValueAtTime(opts.vol ?? 0.2, t0 + 0.01);
-  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  o.connect(g).connect(a.destination);
-  o.start(t0);
-  o.stop(t0 + dur + 0.02);
-}
-
-function noise(dur: number, opts: { from: number; to: number; vol?: number; delay?: number; q?: number }) {
-  const a = ac();
-  if (!a) return;
-  const t0 = a.currentTime + (opts.delay ?? 0);
-  const len = Math.floor(a.sampleRate * dur);
-  const buf = a.createBuffer(1, len, a.sampleRate);
-  const d = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (0.6 + 0.4 * Math.sin(i / 90));
+  const buf = buffers.get(name);
+  if (!a || !buf || !master) return;
   const src = a.createBufferSource();
   src.buffer = buf;
-  const f = a.createBiquadFilter();
-  f.type = 'bandpass';
-  f.Q.value = opts.q ?? 2;
-  f.frequency.setValueAtTime(opts.from, t0);
-  f.frequency.exponentialRampToValueAtTime(opts.to, t0 + dur);
+  const j = opts.jitter ?? 0.05;
+  src.playbackRate.value = (opts.rate ?? 1) * (1 + (Math.random() * 2 - 1) * j);
   const g = a.createGain();
-  g.gain.setValueAtTime(0.0001, t0);
-  g.gain.exponentialRampToValueAtTime(opts.vol ?? 0.4, t0 + 0.02);
-  g.gain.setValueAtTime(opts.vol ?? 0.4, t0 + dur * 0.8);
-  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  src.connect(f).connect(g).connect(a.destination);
-  src.start(t0);
+  g.gain.value = opts.vol ?? 1;
+  src.connect(g).connect(master);
+  src.start(a.currentTime + (opts.delay ?? 0));
 }
 
+const semitone = (n: number) => 2 ** (n / 12);
+const MAJOR = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16];
+
 export const sfx = {
-  pick: () => tone(520, 0.06, { type: 'triangle', vol: 0.12 }),
-  place: () => {
-    tone(160, 0.12, { type: 'sine', vol: 0.35, slide: 90 });
-    noise(0.05, { from: 900, to: 400, vol: 0.15 });
-  },
-  invalid: () => tone(200, 0.12, { type: 'square', vol: 0.06, slide: 150 }),
-  /** 테이프 '찌익' */
-  tape: (delay = 0) => noise(0.32, { from: 1800, to: 5200, vol: 0.32, delay, q: 1.2 }),
-  truck: (delay = 0) => {
-    tone(330, 0.12, { type: 'square', vol: 0.07, delay });
-    tone(330, 0.16, { type: 'square', vol: 0.07, delay: delay + 0.16 });
-  },
+  tap: () => play('click', { vol: 0.6 }),
+  pick: () => play('pick', { vol: 0.35, rate: 1.1 }),
+  place: () => play((['place1', 'place2', 'place3'] as const)[Math.floor(Math.random() * 3)], { vol: 0.9, rate: 1.05 }),
+  invalid: () => play('thud', { vol: 0.5, rate: 1.4 }),
+  /** 뚜껑 닫힘 */
+  lid: (delay = 0) => play('lid', { vol: 0.8, delay }),
+  /** 테이프 찌익 */
+  tape: (delay = 0) => play('tape', { vol: 0.9, delay, rate: 1.1 }),
+  /** 상자가 날아감 */
+  whoosh: (delay = 0) => play('whoosh', { vol: 0.45, delay, rate: 1.2 }),
+  /** 진행 칸에 도착: 그날 몇 번째 상자인지에 따라 음이 올라갑니다 */
+  arrive: (n: number) => play('tink', { vol: 0.7, rate: semitone(MAJOR[Math.min(n, MAJOR.length - 1)]), jitter: 0 }),
   combo: (n: number) => {
-    const base = [523, 659, 784, 1046, 1318];
-    for (let i = 0; i < Math.min(5, n + 2); i++) tone(base[i], 0.14, { type: 'triangle', vol: 0.15, delay: i * 0.07 });
+    play('coins', { vol: 0.7 });
+    for (let i = 0; i < Math.min(4, n); i++) play('tink', { vol: 0.45, rate: semitone(MAJOR[i + 2]), delay: 0.08 * i, jitter: 0 });
   },
-  newDay: () => [392, 523, 659, 784].forEach((f, i) => tone(f, 0.2, { type: 'triangle', vol: 0.15, delay: i * 0.1 })),
-  over: () => [392, 330, 262].forEach((f, i) => tone(f, 0.3, { type: 'triangle', vol: 0.15, delay: i * 0.18 })),
-  tap: () => tone(700, 0.05, { type: 'triangle', vol: 0.1 }),
+  newDay: () => play('bell', { vol: 0.5, rate: 1.5, jitter: 0 }),
+  over: () => {
+    play('thud', { vol: 0.9, rate: 0.8 });
+    play('bell', { vol: 0.35, rate: 0.75, delay: 0.15, jitter: 0 });
+  },
 };
 
 export function buzz(ms: number | number[]): void {

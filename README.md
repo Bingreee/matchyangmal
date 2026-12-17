@@ -36,4 +36,6 @@ npm run build:single # HTML 파일 하나로 빌드 (dist-single/)
 - `src/game/` PixiJS 화면, 연출, 효과음(Web Audio 합성), 저장, 공유
 - `scripts/simulate.ts` 난이도 측정 봇
 
+효과음: [Kenney](https://kenney.nl)의 CC0 소리 (Impact Sounds, RPG Audio, UI Audio)를 다듬어 사용 (`src/assets/sfx`).
+
 기술: TypeScript + PixiJS 8 + Vite. 앱 출시 때 Capacitor로 iOS·안드로이드 앱으로 포장할 예정입니다.

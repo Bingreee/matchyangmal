@@ -4,6 +4,7 @@ import { TitleScene } from './game/TitleScene';
 import { makeItemTextures } from './game/textures';
 import { C, H, W } from './game/theme';
 import { Tweens } from './game/tween';
+import { unlockAudio } from './game/audio';
 
 async function main() {
   const app = new Application();
@@ -51,6 +52,8 @@ async function main() {
       (window as unknown as { __game?: GameScene }).__game = g; // 자동 테스트용
     },
   };
+
+  window.addEventListener('pointerdown', unlockAudio, { once: true });
 
   app.ticker.add((t) => {
     tweens.update(t.deltaMS);

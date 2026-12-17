@@ -10,6 +10,7 @@ export function label(text: string, size: number, color: number = C.ink, extra: 
 
 export interface Button extends Container {
   setText(s: string): void;
+  setIcon(icon: Container): void;
 }
 
 export function button(
@@ -17,7 +18,7 @@ export function button(
   w: number,
   h: number,
   onTap: () => void,
-  opts: { color?: number; dark?: number; textColor?: number; size?: number } = {},
+  opts: { color?: number; dark?: number; textColor?: number; size?: number; icon?: Container } = {},
 ): Button {
   const b = new Container() as Button;
   const color = opts.color ?? C.accent;
@@ -27,7 +28,7 @@ export function button(
   face.roundRect(-w / 2 + 10, -h / 2 + 6, w - 20, h * 0.32, h / 5).fill({ color: 0xffffff, alpha: 0.18 });
   const t = label(text, opts.size ?? 34, opts.textColor ?? C.white);
   const inner = new Container();
-  inner.addChild(face, t);
+  inner.addChild(face, opts.icon ?? t);
   b.addChild(shadow, inner);
   b.eventMode = 'static';
   b.cursor = 'pointer';
@@ -45,6 +46,10 @@ export function button(
   });
   b.setText = (s) => {
     t.text = s;
+  };
+  b.setIcon = (icon) => {
+    inner.removeChildAt(1).destroy();
+    inner.addChild(icon);
   };
   return b;
 }

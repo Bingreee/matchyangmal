@@ -1,21 +1,21 @@
-import { Container, Graphics, Text } from 'pixi.js';
+import { Container, Graphics } from 'pixi.js';
 import { isMuted, setMuted } from './audio';
 import type { Mode } from './GameScene';
 import { dailyStreak, save, todayKey } from './storage';
-import { C, EMOJI_FONT, H, W } from './theme';
+import { C, H, W } from './theme';
+import { boxIcon, speakerIcon } from './textures';
 import { ease, type Tweens } from './tween';
 import { backdrop, button, label } from './ui';
 
 export class TitleScene extends Container {
   private t = 0;
-  private boxEmoji: Text;
+  private boxEmoji: Container;
 
   constructor(tweens: Tweens, start: (m: Mode) => void) {
     super();
     this.addChild(backdrop(W, H));
 
-    this.boxEmoji = new Text({ text: '📦', style: { fontFamily: EMOJI_FONT, fontSize: 180 } });
-    this.boxEmoji.anchor.set(0.5);
+    this.boxEmoji = boxIcon(220);
     this.boxEmoji.position.set(W / 2, 300);
     const title = label('꽉꽉 택배', 108, C.ink, { stroke: { color: 0xffffff, width: 14 } });
     title.position.set(W / 2, 500);
@@ -43,14 +43,14 @@ export class TitleScene extends Container {
     dsub.position.set(W / 2, 1045);
     this.addChild(endless, best, daily, dsub);
 
-    const mute = button(isMuted() ? '🔇' : '🔊', 84, 76, () => {
+    const mute = button('', 84, 76, () => {
       setMuted(!isMuted());
-      mute.setText(isMuted() ? '🔇' : '🔊');
-    }, { color: 0xffffff, dark: 0xe5cfae, textColor: C.ink, size: 36 });
+      mute.setIcon(speakerIcon(40, C.ink, !isMuted()));
+    }, { color: 0xffffff, dark: 0xe5cfae, icon: speakerIcon(40, C.ink, !isMuted()) });
     mute.position.set(W - 70, 70);
     this.addChild(mute);
 
-    const ver = label('프로토타입 v0.1', 22, C.inkSoft, { fontWeight: '600' });
+    const ver = label('프로토타입 v0.2', 22, C.inkSoft, { fontWeight: '600' });
     ver.alpha = 0.6;
     ver.position.set(W / 2, H - 50);
     this.addChild(ver);

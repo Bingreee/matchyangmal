@@ -11,21 +11,20 @@ export interface Piece {
 }
 
 export interface ItemKind {
-  emoji: string;
   name: string;
   color: number;
 }
 
-/** 크기별로 다른 물건을 담습니다. 색은 따뜻한 파스텔 계열. */
+/** 블록 색. 크라프트 상자 위에서 또렷이 보이는 맑은 색들 */
 export const ITEMS: ItemKind[] = [
-  { emoji: '🍬', name: '사탕', color: 0xff8fab },
-  { emoji: '📚', name: '책', color: 0x6fa8ff },
-  { emoji: '🧸', name: '곰인형', color: 0xd4a373 },
-  { emoji: '🪴', name: '화분', color: 0x7bc67e },
-  { emoji: '👟', name: '운동화', color: 0xff9f43 },
-  { emoji: '🎮', name: '게임기', color: 0xa78bfa },
-  { emoji: '🍊', name: '귤', color: 0xffc857 },
-  { emoji: '💻', name: '노트북', color: 0x5fd3d0 },
+  { name: '코랄', color: 0xff6f61 },
+  { name: '하늘', color: 0x4aa8ff },
+  { name: '민트', color: 0x2fc39a },
+  { name: '레몬', color: 0xffbf2e },
+  { name: '라일락', color: 0x9a7cff },
+  { name: '핑크', color: 0xff73b0 },
+  { name: '청록', color: 0x1fb5c9 },
+  { name: '오렌지', color: 0xff9133 },
 ];
 
 interface ShapeDef {
